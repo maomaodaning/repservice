@@ -56,7 +56,11 @@
           }
 
           if (r.total_cost) {
-            html += '<p><b>Стоимость:</b> ' + r.total_cost + ' BYN</p>';
+            if (r.discount_percent > 0) {
+              html += '<p><b>Стоимость:</b> ' + r.total_cost + ' BYN <span style="color: #d32f2f; font-size: 13px;">(скидка ' + r.discount_percent + '%)</span></p>';
+            } else {
+              html += '<p><b>Стоимость:</b> ' + r.total_cost + ' BYN</p>';
+            }
           } else if (isReady) {
             html += '<p style="color: red; font-weight: bold;">Стоимость не указана. Обратитесь в сервисный центр.</p>';
           }

@@ -35,6 +35,11 @@ export async function generateRequestPdf(requestId: number) {
   const parts = partsRes.rows;
   const payments = paymentsRes.rows;
 
+  // Вычисляем промежуточную сумму (до скидки) для красивого отображения
+  let subtotal = 0;
+  if (report && report.labor_cost) subtotal += Number(report.labor_cost);
+  parts.forEach(p => subtotal += Number(p.price_at_moment) * p.quantity);
+
   // 2. Формируем HTML-шаблон
   const html = `
     <!DOCTYPE html>
@@ -49,7 +54,10 @@ export async function generateRequestPdf(requestId: number) {
         table { width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 14px; }
         th, td { border: 1px solid #000; padding: 5px 8px; text-align: left; }
         th { background-color: #eee; }
-        .total { font-size: 16px; font-weight: bold; text-align: right; margin-top: 10px; }
+        .total-box { text-align: right; margin-top: 15px; font-size: 15px; }
+        .total-box div { margin-bottom: 5px; }
+        .final-total { font-size: 18px; font-weight: bold; margin-top: 10px; border-top: 2px solid #000; padding-top: 5px; display: inline-block; }
+        .discount { color: #d32f2f; }
       </style>
     </head>
     <body>
@@ -108,8 +116,14 @@ export async function generateRequestPdf(requestId: number) {
         </tbody>
       </table>` : ''}
 
-      <div class="total">
-        Итоговая стоимость: ${req.total_cost ? req.total_cost + ' BYN' : 'не определена'}
+      <div class="total-box">
+        ${req.discount_percent > 0 ? `
+          <div>Сумма работ и запчастей: ${subtotal.toFixed(2)} BYN</div>
+          <div class="discount">Скидка лояльности (${req.discount_percent}%): -${Number(req.discount_amount).toFixed(2)} BYN</div>
+        ` : ''}
+        <div class="final-total">
+          Итоговая стоимость: ${req.total_cost ? req.total_cost + ' BYN' : 'не определена'}
+        </div>
       </div>
     </body>
     </html>
