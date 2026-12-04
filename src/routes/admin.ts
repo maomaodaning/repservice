@@ -16,6 +16,7 @@ import { generateRequestPdf } from '../services/pdfService';
 import { getStaffStats, updateMaster } from '../services/adminService';
 import { createMaster } from '../services/authService';
 import { createDatabaseBackup } from '../services/backupService';
+import { convertToCSV } from '../db/csvHelper';
 
 export const adminRouter = Router();
 
@@ -271,6 +272,63 @@ adminRouter.get('/backup', async (_req, res, next) => {
     });
     
     res.send(backupBuffer);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Экспорт заявок
+adminRouter.get('/export/requests', async (req, res, next) => {
+  try {
+    const requests = await getAllRequests(); // Берем все заявки
+    
+    const headers = [
+      { key: 'request_id', label: 'ID Заявки' },
+      { key: 'created_at', label: 'Дата создания' },
+      { key: 'client_name', label: 'Клиент' },
+      { key: 'device_type', label: 'Тип устройства' },
+      { key: 'device_brand', label: 'Бренд' },
+      { key: 'problem_description', label: 'Неисправность' },
+      { key: 'status_name', label: 'Статус' },
+      { key: 'master_name', label: 'Мастер' },
+      { key: 'total_cost', label: 'Стоимость (BYN)' },
+    ];
+
+    const csv = convertToCSV(requests, headers);
+
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="requests_export.csv"',
+    });
+    
+    res.send(csv);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Экспорт склада (запчастей)
+adminRouter.get('/export/parts', async (req, res, next) => {
+  try {
+    const parts = await getAllParts();
+    
+    const headers = [
+      { key: 'part_id', label: 'ID' },
+      { key: 'name', label: 'Название' },
+      { key: 'article', label: 'Артикул' },
+      { key: 'quantity', label: 'Остаток' },
+      { key: 'price', label: 'Цена (BYN)' },
+      { key: 'supplier_name', label: 'Поставщик' },
+    ];
+
+    const csv = convertToCSV(parts, headers);
+
+    res.set({
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="parts_export.csv"',
+    });
+    
+    res.send(csv);
   } catch (err) {
     next(err);
   }

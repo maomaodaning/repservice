@@ -27,6 +27,9 @@
     <!-- ВКЛАДКА: ЗАЯВКИ -->
     <div id="tab-requests">
       <h2 data-i18n="admin.tab_requests">Активные заявки</h2>
+      <a href="/api/admin/export/requests" download style="display: inline-block; background: #3498db; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; font-size: 13px; margin-bottom: 10px;">
+        Экспорт заявок в CSV
+      </a>
       <div style="margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
         <label><span data-i18n="admin.filter_status">Фильтр по статусу:</span>
           <select id="filter-status" onchange="loadRequests()">
@@ -79,6 +82,9 @@
     <!-- ВКЛАДКА: СКЛАД -->
     <div id="tab-stock" style="display: none;">
       <h2 data-i18n="admin.stock_parts">Запчасти на складе</h2>
+      <a href="/api/admin/export/parts" download style="display: inline-block; background: #3498db; color: white; padding: 6px 12px; text-decoration: none; border-radius: 4px; font-size: 13px; margin-bottom: 10px;">
+        Экспорт склада в CSV
+      </a>
       <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 20px;">
         <h3 data-i18n="admin.add_part">Добавить новую запчасть</h3>
         <form id="new-part-form" onsubmit="createNewPart(event)">
