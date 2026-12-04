@@ -224,6 +224,15 @@
     <!-- ВКЛАДКА: АНАЛИТИКА -->
     <div id="tab-reports" style="display: none;">
       <h2 data-i18n="admin.reports_title">Аналитика</h2>
+      <div style="background: white; padding: 15px; border-radius: 6px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center;">
+        <div>
+          <h3 style="margin: 0;">Резервное копирование</h3>
+          <p style="margin: 5px 0 0 0; font-size: 13px; color: #7f8c8d;">Скачать полную резервную копию базы данных (SQL)</p>
+        </div>
+        <a href="/api/admin/backup" download style="background: #27ae60; color: white; padding: 10px 20px; text-decoration: none; border-radius: 4px; font-weight: bold;">
+          Скачать дамп БД
+        </a>
+      </div>
       <div style="margin-bottom: 20px; background: white; padding: 15px; border-radius: 6px;">
         <h3 data-i18n="admin.revenue">Выручка</h3>
         <table class="admin-table" id="revenue-table">

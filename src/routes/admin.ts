@@ -15,6 +15,7 @@ import { updateRequestStatus } from '../services/adminService';
 import { generateRequestPdf } from '../services/pdfService';
 import { getStaffStats, updateMaster } from '../services/adminService';
 import { createMaster } from '../services/authService';
+import { createDatabaseBackup } from '../services/backupService';
 
 export const adminRouter = Router();
 
@@ -256,5 +257,21 @@ adminRouter.post('/staff', async (req, res, next) => {
     res.status(201).json({ master });
   } catch (err) { 
     next(err); 
+  }
+});
+
+// === BACKUP ===
+adminRouter.get('/backup', async (_req, res, next) => {
+  try {
+    const backupBuffer = await createDatabaseBackup();
+    
+    res.set({
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="db_backup.sql"`,
+    });
+    
+    res.send(backupBuffer);
+  } catch (err) {
+    next(err);
   }
 });
