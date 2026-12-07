@@ -9,10 +9,22 @@ export async function getMasterRequests(masterId: number, statusName?: string) {
            s.name AS status_name,
            d.type AS device_type, d.brand AS device_brand, d.model AS device_model,
            (SELECT COUNT(*) FROM diagnostic WHERE request_id = r.request_id) > 0 AS has_diagnostic,
-           (SELECT COUNT(*) FROM work_report WHERE request_id = r.request_id) > 0 AS has_report
+           (SELECT COUNT(*) FROM work_report WHERE request_id = r.request_id) > 0 AS has_report,
+           
+           -- Подтягиваем данные диагностики
+           diag.result AS diag_result,
+           diag.recommended_actions AS diag_actions,
+           diag.estimated_cost AS diag_cost,
+           
+           -- Подтягиваем данные отчета
+           wr.work_description AS report_description,
+           wr.labor_cost AS report_cost
+
     FROM request r
     JOIN status s ON s.status_id = r.status_id
     JOIN device d ON d.device_id = r.device_id
+    LEFT JOIN diagnostic diag ON diag.request_id = r.request_id
+    LEFT JOIN work_report wr ON wr.request_id = r.request_id
     WHERE r.master_id = $1 AND s.name != 'Выдано'
   `;
   
@@ -39,11 +51,26 @@ export async function createDiagnostic(masterId: number, requestId: number, data
   );
   if (check.rows.length === 0) throw new AppError('Заявка не найдена', 404);
 
-  const res = await pool.query(
-    `INSERT INTO diagnostic (request_id, result, recommended_actions, estimated_cost)
-     VALUES ($1, $2, $3, $4) RETURNING *`,
-    [requestId, data.result, data.recommended_actions || null, data.estimated_cost || null]
-  );
+  // Проверяем, есть ли уже диагностика
+  const exists = await pool.query('SELECT diagnostic_id FROM diagnostic WHERE request_id = $1', [requestId]);
+
+  let res;
+  if (exists.rows.length > 0) {
+    // Если есть — обновляем
+    res = await pool.query(
+      `UPDATE diagnostic 
+       SET result = $1, recommended_actions = $2, estimated_cost = $3, diagnostic_date = CURRENT_TIMESTAMP
+       WHERE request_id = $4 RETURNING *`,
+      [data.result, data.recommended_actions || null, data.estimated_cost || null, requestId]
+    );
+  } else {
+    // Если нет — создаем
+    res = await pool.query(
+      `INSERT INTO diagnostic (request_id, result, recommended_actions, estimated_cost)
+       VALUES ($1, $2, $3, $4) RETURNING *`,
+      [requestId, data.result, data.recommended_actions || null, data.estimated_cost || null]
+    );
+  }
   return res.rows[0];
 }
 
@@ -108,99 +135,70 @@ export async function updateStatus(masterId: number, requestId: number, statusNa
 export async function createReport(masterId: number, requestId: number, data: {
   work_description: string;
   labor_cost: number;
-  parts: { part_id: number; quantity: number }[];
+  parts: { part_id: number; quantity: number }[]; // Оставляем в интерфейсе, чтобы не ломать фронтенд
 }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
 
-    // 1. Проверяем, что заявка у этого мастера
     const check = await client.query(
       'SELECT request_id FROM request WHERE request_id = $1 AND master_id = $2',
       [requestId, masterId]
     );
     if (check.rows.length === 0) throw new AppError('Заявка не найдена', 404);
 
-    // 2. Создаём отчёт
-    const res = await client.query(
-      `INSERT INTO work_report (request_id, master_id, work_description, labor_cost)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
-      [requestId, masterId, data.work_description, data.labor_cost]
-    );
+    const exists = await client.query('SELECT report_id FROM work_report WHERE request_id = $1', [requestId]);
 
-    // 3. Обновляем итоговую стоимость заявки (работа + запчасти)
-    let totalCost = Number(data.labor_cost);
+    let res;
+    if (exists.rows.length > 0) {
+      // Если отчет есть — обновляем только текст и стоимость
+      res = await client.query(
+        `UPDATE work_report 
+         SET work_description = $1, labor_cost = $2, report_date = CURRENT_TIMESTAMP
+         WHERE request_id = $3 RETURNING *`,
+        [data.work_description, data.labor_cost, requestId]
+      );
+    } else {
+      // Если отчета нет — создаем и списываем запчасти
+      res = await client.query(
+        `INSERT INTO work_report (request_id, master_id, work_description, labor_cost)
+         VALUES ($1, $2, $3, $4) RETURNING *`,
+        [requestId, masterId, data.work_description, data.labor_cost]
+      );
 
-    // 4. Списываем запчасти
-    if (data.parts && data.parts.length > 0) {
-      for (const item of data.parts) {
-        // Блокируем строку и проверяем остаток
-        const partRes = await client.query(
-          'SELECT quantity, price, name FROM part WHERE part_id = $1 FOR UPDATE',
-          [item.part_id]
-        );
-        
-        if (partRes.rows.length === 0) {
-          throw new AppError(`Запчасть с ID ${item.part_id} не найдена`, 404);
+      if (data.parts && data.parts.length > 0) {
+        for (const item of data.parts) {
+          const partRes = await client.query(
+            'SELECT quantity, price, name FROM part WHERE part_id = $1 FOR UPDATE',
+            [item.part_id]
+          );
+          
+          if (partRes.rows.length === 0) throw new AppError(`Запчасть с ID ${item.part_id} не найдена`, 404);
+          const part = partRes.rows[0];
+          if (part.quantity < item.quantity) throw new AppError(`Недостаточно запчастей "${part.name}" на складе`, 400);
+
+          await client.query(
+            `INSERT INTO request_part (request_id, part_id, quantity, price_at_moment)
+             VALUES ($1, $2, $3, $4)`,
+            [requestId, item.part_id, item.quantity, part.price]
+          );
         }
-
-        const part = partRes.rows[0];
-        if (part.quantity < item.quantity) {
-          throw new AppError(`Недостаточно запчастей "${part.name}" на складе (осталось: ${part.quantity})`, 400);
-        }
-
-        // Списываем со склада - Этот блок отключён, т.к. это теперь реализовано через триггер trg_fn_check_part_stock
-        /*
-        await client.query(
-          'UPDATE part SET quantity = quantity - $1 WHERE part_id = $2',
-          [item.quantity, item.part_id]
-        );
-        */
-
-        // Записываем в request_part
-        await client.query(
-          `INSERT INTO request_part (request_id, part_id, quantity, price_at_moment)
-           VALUES ($1, $2, $3, $4)`,
-          [requestId, item.part_id, item.quantity, part.price]
-        );
-
-        // Добавляем к общей стоимости - теперь это реализовано в функции дальше
-        //totalCost += Number(part.price) * item.quantity;
       }
     }
 
-    // Вызываем функцию БД для пересчета итоговой стоимости
+    // Пересчитываем стоимость
     const totalCostRes = await client.query(
       'SELECT fn_calculate_request_total_cost($1) AS total_cost',
       [requestId]
     );
-
     const calculatedTotalCost = totalCostRes.rows[0].total_cost;
 
-    // Обновляем поле total_cost в заявке
     await client.query(
       'UPDATE request SET total_cost = $1 WHERE request_id = $2',
       [calculatedTotalCost, requestId]
     );
 
     await client.query('COMMIT');
-
-    // Письмо администратору в случае низкого остатка
-    const lowStockRes = await pool.query(
-      'SELECT name, quantity, min_quantity FROM part WHERE quantity <= min_quantity'
-    );
-
-    if (lowStockRes.rows.length > 0) {
-      const adminEmail = 'timofeisavin1909@gmail.com'; // Потом заменить на подтягивание из dotenv
-      let message = 'Внимание! Следующие запчасти заканчиваются:\n\n';
-      lowStockRes.rows.forEach(p => {
-        message += `- ${p.name}: осталось ${p.quantity} шт. (минимальный остаток: ${p.min_quantity})\n`;
-      });
-      
-      sendEmail(adminEmail, 'Низкий остаток запчастей на складе', message)
-        .catch(err => console.error('Ошибка фоновой отправки админу:', err));
-    }
-
     return res.rows[0];
   } catch (err) {
     await client.query('ROLLBACK');

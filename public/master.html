@@ -127,32 +127,34 @@
               <label>Сменить статус:
                 <select onchange="updateStatus(${r.request_id}, this.value)">
                   <option value="">--</option>
-                  <option value="Принята">Принята</option>
-                  <option value="В работе">В работе</option>
-                  <option value="Готово">Готово</option>
+                  <option value="Принята" ${r.status_name === 'Принята' ? 'selected' : ''}>Принята</option>
+                  <option value="В работе" ${r.status_name === 'В работе' ? 'selected' : ''}>В работе</option>
+                  <option value="Готово" ${r.status_name === 'Готово' ? 'selected' : ''}>Готово</option>
                 </select>
               </label>
             </div>
             
-            <details style="margin-top: 10px;">
-              <summary>Провести диагностику</summary>
+            <details style="margin-top: 10px;" ${r.has_diagnostic ? 'open' : ''}>
+              <summary>Диагностика</summary>
               <form onsubmit="submitDiagnostic(event, ${r.request_id})" style="margin-top: 10px;">
-                <textarea name="result" placeholder="Результат" required></textarea><br>
-                <textarea name="recommended_actions" placeholder="Рекомендации"></textarea><br>
-                <input type="number" name="estimated_cost" placeholder="Предв. стоимость"><br>
+                <textarea name="result" placeholder="Результат" required>${r.diag_result || ''}</textarea><br>
+                <textarea name="recommended_actions" placeholder="Рекомендации">${r.diag_actions || ''}</textarea><br>
+                <input type="number" name="estimated_cost" placeholder="Предв. стоимость" value="${r.diag_cost || ''}"><br>
                 <button type="submit">Сохранить</button>
               </form>
             </details>
             
-            <details style="margin-top: 10px;">
-              <summary>Внести отчёт о работах</summary>
+            <details style="margin-top: 10px;" ${r.has_report ? 'open' : ''}>
+              <summary>Отчёт о работах</summary>
               <form onsubmit="submitReport(event, ${r.request_id})" style="margin-top: 10px;">
-                <textarea name="work_description" placeholder="Что сделано" required></textarea><br>
-                <input type="number" name="labor_cost" placeholder="Стоимость работ" required><br>
+                <textarea name="work_description" placeholder="Что сделано" required>${r.report_description || ''}</textarea><br>
+                <input type="number" name="labor_cost" placeholder="Стоимость работ" value="${r.report_cost || ''}" required><br>
                 
                 <div style="margin-top: 10px; background: #eee; padding: 10px; border-radius: 4px;">
                   <p><b>Использованные запчасти:</b></p>
-                  <div id="parts-container-${r.request_id}"></div>
+                  <div id="parts-container-${r.request_id}">
+                    <!-- Сюда будут добавляться существующие запчасти через JS -->
+                  </div>
                   <button type="button" onclick="addPartRow(${r.request_id})" style="font-size: 12px; padding: 4px 8px; margin-top: 5px;">+ Добавить запчасть</button>
                 </div>
 
@@ -161,6 +163,10 @@
             </details>
           </div>
         `).join('');
+
+        // Восстанавливаем добавленные запчасти в формах
+        // (пока пропускаем, так как для этого нужен отдельный запрос к БД за запчастями по каждой заявке)
+        
       } catch (err) {
         container.innerHTML = '<p>Ошибка загрузки.</p>';
       }
@@ -189,7 +195,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ result: form.result.value, recommended_actions: form.recommended_actions.value, estimated_cost: form.estimated_cost.value ? Number(form.estimated_cost.value) : undefined }),
       });
-      if (res.ok) { form.reset(); alert('Диагностика сохранена'); loadRequests(); }
+      if (res.ok) { alert('Диагностика сохранена'); loadRequests(); }
       else { const err = await res.json(); alert(err.error?.message || 'Ошибка'); }
     }
 
@@ -222,7 +228,7 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ work_description: form.work_description.value, labor_cost: Number(form.labor_cost.value), parts }),
       });
-      if (res.ok) { form.reset(); container.innerHTML = ''; alert('Отчёт сохранён'); loadRequests(); }
+      if (res.ok) { container.innerHTML = ''; alert('Отчёт сохранён'); loadRequests(); }
       else { const err = await res.json(); alert(err.error?.message || 'Ошибка'); }
     }
 
