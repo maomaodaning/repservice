@@ -135,7 +135,7 @@ export async function updateStatus(masterId: number, requestId: number, statusNa
 export async function createReport(masterId: number, requestId: number, data: {
   work_description: string;
   labor_cost: number;
-  parts: { part_id: number; quantity: number }[]; // Оставляем в интерфейсе, чтобы не ломать фронтенд
+  parts: { part_id: number; quantity: number }[];
 }) {
   const client = await pool.connect();
   try {
@@ -151,7 +151,7 @@ export async function createReport(masterId: number, requestId: number, data: {
 
     let res;
     if (exists.rows.length > 0) {
-      // Если отчет есть — обновляем только текст и стоимость
+      // Если отчет есть — обновляем не только текст и стоимость!
       res = await client.query(
         `UPDATE work_report 
          SET work_description = $1, labor_cost = $2, report_date = CURRENT_TIMESTAMP
@@ -165,24 +165,44 @@ export async function createReport(masterId: number, requestId: number, data: {
          VALUES ($1, $2, $3, $4) RETURNING *`,
         [requestId, masterId, data.work_description, data.labor_cost]
       );
+    }
 
-      if (data.parts && data.parts.length > 0) {
-        for (const item of data.parts) {
-          const partRes = await client.query(
-            'SELECT quantity, price, name FROM part WHERE part_id = $1 FOR UPDATE',
-            [item.part_id]
-          );
-          
-          if (partRes.rows.length === 0) throw new AppError(`Запчасть с ID ${item.part_id} не найдена`, 404);
-          const part = partRes.rows[0];
-          if (part.quantity < item.quantity) throw new AppError(`Недостаточно запчастей "${part.name}" на складе`, 400);
+    // 1. Получаем список старых запчастей, которые были списаны ранее (если отчет редактируется)
+    const oldPartsRes = await client.query(
+      'SELECT part_id, quantity FROM request_part WHERE request_id = $1',
+      [requestId]
+    );
 
-          await client.query(
-            `INSERT INTO request_part (request_id, part_id, quantity, price_at_moment)
-             VALUES ($1, $2, $3, $4)`,
-            [requestId, item.part_id, item.quantity, part.price]
-          );
+    // 2. Возвращаем их количество обратно на склад
+    for (const oldPart of oldPartsRes.rows) {
+      await client.query(
+        'UPDATE part SET quantity = quantity + $1 WHERE part_id = $2',
+        [oldPart.quantity, oldPart.part_id]
+      );
+    }
+
+    // 3. Удаляем старые связи из request_part
+    await client.query('DELETE FROM request_part WHERE request_id = $1', [requestId]);
+
+    // 4. Записываем новые запчасти (триггер trg_check_part_stock снова спишет их со склада)
+    if (data.parts && data.parts.length > 0) {
+      for (const item of data.parts) {
+        const partRes = await client.query(
+          'SELECT quantity, price, name FROM part WHERE part_id = $1 FOR UPDATE',
+          [item.part_id]
+        );
+        
+        if (partRes.rows.length === 0) throw new AppError(`Запчасть с ID ${item.part_id} не найдена`, 404);
+        const part = partRes.rows[0];
+        if (part.quantity < item.quantity) {
+          throw new AppError(`Недостаточно запчастей "${part.name}" на складе (осталось: ${part.quantity})`, 400);
         }
+
+        await client.query(
+          `INSERT INTO request_part (request_id, part_id, quantity, price_at_moment)
+           VALUES ($1, $2, $3, $4)`,
+          [requestId, item.part_id, item.quantity, part.price]
+        );
       }
     }
 
