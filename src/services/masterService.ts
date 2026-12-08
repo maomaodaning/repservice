@@ -45,6 +45,15 @@ export async function createDiagnostic(masterId: number, requestId: number, data
   recommended_actions?: string;
   estimated_cost?: number;
 }) {
+  // Нельзя менять, если заявка завершена
+  const statusCheck = await pool.query(
+    `SELECT s.name FROM request r JOIN status s ON s.status_id = r.status_id WHERE r.request_id = $1`,
+    [requestId]
+  );
+  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано'].includes(statusCheck.rows[0].name)) {
+    throw new AppError('Нельзя изменить диагностику: ремонт уже завершен', 400);
+  }
+
   const check = await pool.query(
     'SELECT request_id FROM request WHERE request_id = $1 AND master_id = $2',
     [requestId, masterId]
@@ -137,6 +146,15 @@ export async function createReport(masterId: number, requestId: number, data: {
   labor_cost: number;
   parts: { part_id: number; quantity: number }[];
 }) {
+  // Нельзя менять, если заявка завершена
+  const statusCheck = await pool.query(
+    `SELECT s.name FROM request r JOIN status s ON s.status_id = r.status_id WHERE r.request_id = $1`,
+    [requestId]
+  );
+  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано'].includes(statusCheck.rows[0].name)) {
+    throw new AppError('Нельзя изменить отчет: ремонт уже завершен', 400);
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -151,7 +169,7 @@ export async function createReport(masterId: number, requestId: number, data: {
 
     let res;
     if (exists.rows.length > 0) {
-      // Если отчет есть — обновляем не только текст и стоимость!
+      // Обновляем текст и стоимость
       res = await client.query(
         `UPDATE work_report 
          SET work_description = $1, labor_cost = $2, report_date = CURRENT_TIMESTAMP
@@ -159,7 +177,7 @@ export async function createReport(masterId: number, requestId: number, data: {
         [data.work_description, data.labor_cost, requestId]
       );
     } else {
-      // Если отчета нет — создаем и списываем запчасти
+      // Создаем новый отчет
       res = await client.query(
         `INSERT INTO work_report (request_id, master_id, work_description, labor_cost)
          VALUES ($1, $2, $3, $4) RETURNING *`,
@@ -167,6 +185,8 @@ export async function createReport(masterId: number, requestId: number, data: {
       );
     }
 
+    // === НОВАЯ ЛОГИКА ДЛЯ ЗАПЧАСТЕЙ ===
+    
     // 1. Получаем список старых запчастей, которые были списаны ранее (если отчет редактируется)
     const oldPartsRes = await client.query(
       'SELECT part_id, quantity FROM request_part WHERE request_id = $1',

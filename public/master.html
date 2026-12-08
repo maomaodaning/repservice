@@ -134,33 +134,55 @@
               </label>
             </div>
             
-            <details style="margin-top: 10px;" ${r.has_diagnostic ? 'open' : ''}>
-              <summary>Диагностика</summary>
-              <form onsubmit="submitDiagnostic(event, ${r.request_id})" style="margin-top: 10px;">
-                <textarea name="result" placeholder="Результат" required>${r.diag_result || ''}</textarea><br>
-                <textarea name="recommended_actions" placeholder="Рекомендации">${r.diag_actions || ''}</textarea><br>
-                <input type="number" name="estimated_cost" placeholder="Предв. стоимость" value="${r.diag_cost || ''}"><br>
-                <button type="submit">Сохранить</button>
-              </form>
-            </details>
-            
-            <details style="margin-top: 10px;" ${r.has_report ? 'open' : ''}>
-              <summary>Отчёт о работах</summary>
-              <form onsubmit="submitReport(event, ${r.request_id})" style="margin-top: 10px;">
-                <textarea name="work_description" placeholder="Что сделано" required>${r.report_description || ''}</textarea><br>
-                <input type="number" name="labor_cost" placeholder="Стоимость работ" value="${r.report_cost || ''}" required><br>
-                
-                <div style="margin-top: 10px; background: #eee; padding: 10px; border-radius: 4px;">
-                  <p><b>Использованные запчасти:</b></p>
-                  <div id="parts-container-${r.request_id}">
-                    <!-- Сюда будут добавляться существующие запчасти через JS -->
-                  </div>
-                  <button type="button" onclick="addPartRow(${r.request_id})" style="font-size: 12px; padding: 4px 8px; margin-top: 5px;">+ Добавить запчасть</button>
+            <!-- БЛОК ДИАГНОСТИКИ -->
+            ${['Готово', 'Оплачено', 'Выдано'].includes(r.status_name) ? `
+              <details style="margin-top: 10px;" open>
+                <summary><b>Диагностика</b></summary>
+                <div style="padding: 10px; background: #f8f9fa; border-radius: 4px; margin-top: 5px;">
+                  <p style="margin: 0 0 5px 0;"><b>Результат:</b> ${r.diag_result || '—'}</p>
+                  <p style="margin: 0 0 5px 0;"><b>Рекомендации:</b> ${r.diag_actions || '—'}</p>
+                  <p style="margin: 0;"><b>Предв. стоимость:</b> ${r.diag_cost ? r.diag_cost + ' BYN' : '—'}</p>
                 </div>
+              </details>
+            ` : `
+              <details style="margin-top: 10px;" ${r.has_diagnostic ? 'open' : ''}>
+                <summary>Провести диагностику</summary>
+                <form onsubmit="submitDiagnostic(event, ${r.request_id})" style="margin-top: 10px;">
+                  <textarea name="result" placeholder="Результат" required>${r.diag_result || ''}</textarea><br>
+                  <textarea name="recommended_actions" placeholder="Рекомендации">${r.diag_actions || ''}</textarea><br>
+                  <input type="number" name="estimated_cost" placeholder="Предв. стоимость" value="${r.diag_cost || ''}"><br>
+                  <button type="submit">Сохранить</button>
+                </form>
+              </details>
+            `}
 
-                <button type="submit" style="margin-top: 10px;">Сохранить отчёт</button>
-              </form>
-            </details>
+            <!-- БЛОК ОТЧЕТА -->
+            ${['Готово', 'Оплачено', 'Выдано'].includes(r.status_name) ? `
+              <details style="margin-top: 10px;" open>
+                <summary><b>Отчёт о работах</b></summary>
+                <div style="padding: 10px; background: #f8f9fa; border-radius: 4px; margin-top: 5px;">
+                  <p style="margin: 0 0 5px 0;"><b>Что сделано:</b> ${r.report_description || '—'}</p>
+                  <p style="margin: 0;"><b>Стоимость работ:</b> ${r.report_cost ? r.report_cost + ' BYN' : '—'}</p>
+                  <p style="margin: 5px 0 0 0; font-size: 12px; color: #7f8c8d;"><i>Для просмотра запчастей скачайте PDF-отчет.</i></p>
+                </div>
+              </details>
+            ` : `
+              <details style="margin-top: 10px;" ${r.has_report ? 'open' : ''}>
+                <summary>Внести отчёт о работах</summary>
+                <form onsubmit="submitReport(event, ${r.request_id})" style="margin-top: 10px;">
+                  <textarea name="work_description" placeholder="Что сделано" required>${r.report_description || ''}</textarea><br>
+                  <input type="number" name="labor_cost" placeholder="Стоимость работ" value="${r.report_cost || ''}" required><br>
+                  
+                  <div style="margin-top: 10px; background: #eee; padding: 10px; border-radius: 4px;">
+                    <p><b>Использованные запчасти:</b></p>
+                    <div id="parts-container-${r.request_id}"></div>
+                    <button type="button" onclick="addPartRow(${r.request_id})" style="font-size: 12px; padding: 4px 8px; margin-top: 5px;">+ Добавить запчасть</button>
+                  </div>
+
+                  <button type="submit" style="margin-top: 10px;">Сохранить отчёт</button>
+                </form>
+              </details>
+            `}
           </div>
         `).join('');
 
