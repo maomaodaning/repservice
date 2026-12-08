@@ -54,9 +54,31 @@
     });
 
     // Обработчик кнопки "Забыли пароль?"
-    document.getElementById('forgot-password').addEventListener('click', (e) => {
+    document.getElementById('forgot-password').addEventListener('click', async (e) => {
       e.preventDefault();
-      alert('Для восстановления пароля, пожалуйста, обратитесь в сервисный центр. \nКонтактная информация указана на главной странице.');
+      const msg = document.getElementById('message');
+
+      const login = prompt('Введите логин, указанный при регистрации:');
+      if (!login || !login.trim()) return;
+
+      msg.textContent = 'Отправка письма...';
+      msg.style.color = '#333';
+
+      try {
+        const res = await fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ login: login.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error?.message || 'Ошибка');
+
+        msg.textContent = `Новый пароль отправлен на почту ${data.email}`;
+        msg.style.color = 'green';
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.style.color = 'red';
+      }
     });
   </script>
   <script src="/js/i18n.js"></script>

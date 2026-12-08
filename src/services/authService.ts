@@ -1,6 +1,8 @@
 import bcrypt from 'bcrypt';
+import crypto from 'crypto';
 import { pool } from '../db/pool';
 import { AppError } from '../middleware/errorHandler';
+import { sendEmail } from './mailService';
 import { UserRole } from '../types';
 
 interface FoundUser {
@@ -37,6 +39,60 @@ export async function authenticate(login: string, password: string) {
 
   return { id: user.id, role: user.role };
 }
+function generatePassword(length = 10): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    password += chars[crypto.randomInt(chars.length)];
+  }
+  return password;
+}
+
+export async function resetPassword(login: string): Promise<{ email: string }> {
+  const clientRes = await pool.query(
+    `SELECT client_id AS id, email, full_name FROM client WHERE login = $1`,
+    [login]
+  );
+
+  if (clientRes.rows.length === 0) {
+    const staffRes = await pool.query(
+      `SELECT 1 FROM master WHERE login = $1
+       UNION
+       SELECT 1 FROM admin WHERE login = $1`,
+      [login]
+    );
+    if (staffRes.rows.length > 0) {
+      throw new AppError('К аккаунту не привязана электронная почта', 400);
+    }
+    throw new AppError('Аккаунт с таким логином не найден', 404);
+  }
+
+  const client = clientRes.rows[0];
+  if (!client.email) {
+    throw new AppError('К аккаунту не привязана электронная почта', 400);
+  }
+
+  const newPassword = generatePassword();
+
+  const sent = await sendEmail(
+    client.email,
+    'Восстановление пароля',
+    `Здравствуйте, ${client.full_name}!\n\n` +
+      `Вы запросили восстановление пароля в системе ремонта цифровой техники.\n` +
+      `Ваш новый пароль: ${newPassword}\n\n` +
+      `После входа рекомендуем сменить пароль. Если вы не запрашивали восстановление, проигнорируйте это письмо.`
+  );
+
+  if (!sent) {
+    throw new AppError('Не удалось отправить письмо. Попробуйте позже', 500);
+  }
+
+  const hash = await bcrypt.hash(newPassword, 10);
+  await pool.query(`UPDATE client SET password_hash = $1 WHERE client_id = $2`, [hash, client.id]);
+
+  return { email: client.email };
+}
+
 export async function registerClient(data: {
   full_name: string;
   phone: string;

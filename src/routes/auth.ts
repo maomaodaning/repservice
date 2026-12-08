@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { authenticate, registerClient } from '../services/authService';
+import { authenticate, registerClient, resetPassword } from '../services/authService';
 import { AppError } from '../middleware/errorHandler';
 import { pool } from '../db/pool';
 
@@ -27,6 +27,25 @@ authRouter.post('/login', async (req, res, next) => {
     const user = await authenticate(login, password);
     req.session.user = user;
     res.json({ user });
+  } catch (err) {
+    next(err);
+  }
+});
+
+authRouter.post('/forgot-password', async (req, res, next) => {
+  try {
+    const { login } = req.body;
+    if (!login || typeof login !== 'string' || !login.trim()) {
+      throw new AppError('Введите логин', 400);
+    }
+
+    const { email } = await resetPassword(login.trim());
+    const [name, domain] = email.split('@');
+    const masked = name.length > 2
+      ? `${name.slice(0, 2)}***@${domain}`
+      : `***@${domain}`;
+
+    res.json({ status: 'ok', email: masked });
   } catch (err) {
     next(err);
   }
