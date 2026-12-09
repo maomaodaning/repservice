@@ -11,16 +11,36 @@
 
   <main>
     <h2 data-i18n="requests.title">Мои заявки</h2>
+    <p id="last-updated" style="color: #7f8c8d; font-size: 13px; margin-top: -10px;"></p>
     <div id="requests-list">Загрузка...</div>
   </main>
 
   <script>
+    const POLL_INTERVAL = 4000;
+    let pollTimer = null;
+    let lastDataJson = null;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function startPolling() {
+      if (pollTimer) return;
+      pollTimer = setInterval(() => {
+        if (!document.hidden) loadRequests();
+      }, POLL_INTERVAL);
+    }
+
     async function loadRequests() {
       const container = document.getElementById('requests-list');
       try {
-        const res = await fetch('/api/requests');
+        const res = await fetch('/api/requests', { cache: 'no-store' });
         
         if (res.status === 401 || res.status === 403) {
+          stopPolling();
           container.innerHTML = '<p>Пожалуйста, <a href="/login.html">войдите</a> как клиент.</p>';
           return;
         }
@@ -36,6 +56,22 @@
           container.innerHTML = '<p>У вас пока нет заявок. <a href="/create-request.html">Создать</a></p>';
           return;
         }
+
+        // Перерисовываем только при реальном изменении данных,
+        // чтобы не сбрасывать открытые формы/панели при каждом опросе
+        const dataJson = JSON.stringify(data.requests);
+        if (dataJson === lastDataJson) return;
+        lastDataJson = dataJson;
+
+        // Запоминаем, какие панели диагностики/отчёта открыты у пользователя
+        const openDiag = new Set();
+        const openReport = new Set();
+        container.querySelectorAll('details.diag-details').forEach(d => {
+          if (d.open) openDiag.add(d.dataset.req);
+        });
+        container.querySelectorAll('details.report-details').forEach(d => {
+          if (d.open) openReport.add(d.dataset.req);
+        });
 
         let html = '';
 
@@ -70,7 +106,7 @@
           html += '</div>';
 
           if (r.diagnostic_id) {
-            html += '<details style="margin-top: 10px; background: #f0f8ff; padding: 10px; border-radius: 4px;">';
+            html += '<details class="diag-details" data-req="' + r.request_id + '" ' + (openDiag.has(String(r.request_id)) ? 'open' : '') + ' style="margin-top: 10px; background: #f0f8ff; padding: 10px; border-radius: 4px;">';
             html += '<summary style="cursor: pointer; font-weight: bold; color: #2980b9;">Посмотреть диагностику</summary>';
             html += '<div style="margin-top: 10px; font-size: 14px;">';
             html += '<p><b>Дата:</b> ' + new Date(r.diagnostic_date).toLocaleString('ru-RU') + '</p>';
@@ -81,7 +117,7 @@
           }
 
           if (r.report_id) {
-            html += '<details style="margin-top: 10px; background: #f0fff0; padding: 10px; border-radius: 4px;">';
+            html += '<details class="report-details" data-req="' + r.request_id + '" ' + (openReport.has(String(r.request_id)) ? 'open' : '') + ' style="margin-top: 10px; background: #f0fff0; padding: 10px; border-radius: 4px;">';
             html += '<summary style="cursor: pointer; font-weight: bold; color: #27ae60;">Посмотреть отчёт о работах</summary>';
             html += '<div style="margin-top: 10px; font-size: 14px;">';
             html += '<p><b>Дата:</b> ' + new Date(r.report_date).toLocaleString('ru-RU') + '</p>';
@@ -126,6 +162,11 @@
 
         container.innerHTML = html;
 
+        const updated = document.getElementById('last-updated');
+        if (updated) {
+          updated.textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU') + ' (автообновление каждые ' + (POLL_INTERVAL / 1000) + ' с)';
+        }
+
       } catch (err) {
         console.error(err);
         container.innerHTML = '<p style="color:red">Ошибка сети. Проверьте консоль (F12).</p>';
@@ -167,7 +208,12 @@
       loadRequests();
     }
 
-    loadRequests();
+    // При возврате на вкладку сразу подтягиваем свежие данные
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadRequests();
+    });
+
+    loadRequests().then(startPolling);
   </script>
   <script src="/js/i18n.js"></script>
   <script src="/js/header.js"></script>
