@@ -59,6 +59,23 @@
 
   <script>
     let availableParts = [];
+    const POLL_INTERVAL = 4000;
+    let pollTimer = null;
+    let lastDataJson = null;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function startPolling() {
+      if (pollTimer) return;
+      pollTimer = setInterval(() => {
+        if (!document.hidden) loadRequests();
+      }, POLL_INTERVAL);
+    }
 
     async function loadPartsList() {
       try {
@@ -85,19 +102,47 @@
     async function loadRequests() {
       const container = document.getElementById('requests-list');
       try {
-        const res = await fetch('/api/master/requests');
+        const res = await fetch('/api/master/requests', { cache: 'no-store' });
         if (res.status === 401 || res.status === 403) {
+          stopPolling();
           container.innerHTML = '<p>Требуется вход как мастер. <a href="/login.html">Войти</a></p>';
           return;
         }
         const data = await res.json();
-        
-        if (data.requests.length === 0) {
-          container.innerHTML = '<p>Нет назначенных заявок.</p>';
+
+        if (!data.requests || data.requests.length === 0) {
+          if (lastDataJson !== '[]') {
+            lastDataJson = '[]';
+            container.innerHTML = '<p>Нет назначенных заявок.</p>';
+          }
           return;
         }
 
-        container.innerHTML = data.requests.map(r => `
+        // Не перерисовываем, если данные не изменились,
+        // и не сбрасываем поля, в которых мастер сейчас работает
+        const dataJson = JSON.stringify(data.requests);
+        if (dataJson === lastDataJson) return;
+
+        const active = document.activeElement;
+        if (active && container.contains(active) &&
+            ['TEXTAREA', 'INPUT', 'SELECT'].includes(active.tagName)) {
+          return;
+        }
+
+        lastDataJson = dataJson;
+
+        container.innerHTML = data.requests.map(r => {
+          const isFinal = ['Готово', 'Оплачено', 'Выдано'].includes(r.status_name);
+          const diagApproved = r.diag_approval_status === 'approved';
+          const diagRejected = r.diag_approval_status === 'rejected';
+          const approvalText = diagApproved
+            ? '✓ Клиент согласовал'
+            : diagRejected
+              ? '✗ Клиент отказался'
+              : '⏳ Ожидает подтверждения';
+          const approvalColor = diagApproved ? '#27ae60' : diagRejected ? '#c0392b' : '#b9770e';
+
+          return `
           <div class="request-card" id="request-card-${r.request_id}">
             <h3>Заявка №${r.request_id}</h3>
             <p><b>Устройство:</b> ${r.device_type} ${r.device_brand || ''} ${r.device_model || ''}</p>
@@ -116,6 +161,11 @@
                 color: ${r.has_report ? '#155724' : '#721c24'};">
                 ${r.has_report ? '✓' : '✗'} Отчёт
               </span>
+
+              ${r.has_diagnostic ? `
+              <span style="padding: 4px 8px; border-radius: 4px; font-weight: bold; color: ${approvalColor};">
+                ${approvalText}
+              </span>` : ''}
             </div>
 
             <!-- Кнопка скачивания PDF -->
@@ -135,13 +185,14 @@
             </div>
             
             <!-- БЛОК ДИАГНОСТИКИ -->
-            ${['Готово', 'Оплачено', 'Выдано'].includes(r.status_name) ? `
+            ${isFinal ? `
               <details style="margin-top: 10px;" open>
                 <summary><b>Диагностика</b></summary>
                 <div style="padding: 10px; background: #f8f9fa; border-radius: 4px; margin-top: 5px;">
                   <p style="margin: 0 0 5px 0;"><b>Результат:</b> ${r.diag_result || '—'}</p>
                   <p style="margin: 0 0 5px 0;"><b>Рекомендации:</b> ${r.diag_actions || '—'}</p>
                   <p style="margin: 0;"><b>Предв. стоимость:</b> ${r.diag_cost ? r.diag_cost + ' BYN' : '—'}</p>
+                  ${r.has_diagnostic ? `<p style="margin: 5px 0 0 0; color: ${approvalColor};"><b>Согласование:</b> ${approvalText}${diagRejected && r.diag_client_comment ? ' — ' + r.diag_client_comment : ''}</p>` : ''}
                 </div>
               </details>
             ` : `
@@ -153,11 +204,16 @@
                   <input type="number" name="estimated_cost" placeholder="Предв. стоимость" value="${r.diag_cost || ''}"><br>
                   <button type="submit">Сохранить</button>
                 </form>
+                ${r.has_diagnostic ? `
+                  <p style="margin: 10px 0 0 0; color: ${approvalColor};"><b>Согласование клиентом:</b> ${approvalText}</p>
+                  ${diagRejected && r.diag_client_comment ? `<p style="margin: 5px 0 0 0; color: #c0392b;"><b>Причина отказа:</b> ${r.diag_client_comment}</p>` : ''}
+                  <p style="margin: 5px 0 0 0; font-size: 12px; color: #7f8c8d;"><i>${diagApproved ? 'Изменение диагностики потребует повторного согласования клиентом.' : 'Отчёт можно заполнить после согласования диагностики клиентом.'}</i></p>
+                ` : ''}
               </details>
             `}
 
             <!-- БЛОК ОТЧЕТА -->
-            ${['Готово', 'Оплачено', 'Выдано'].includes(r.status_name) ? `
+            ${isFinal ? `
               <details style="margin-top: 10px;" open>
                 <summary><b>Отчёт о работах</b></summary>
                 <div style="padding: 10px; background: #f8f9fa; border-radius: 4px; margin-top: 5px;">
@@ -166,6 +222,14 @@
                   <p style="margin: 5px 0 0 0; font-size: 12px; color: #7f8c8d;"><i>Для просмотра запчастей скачайте PDF-отчет.</i></p>
                 </div>
               </details>
+            ` : !r.has_diagnostic ? `
+              <p style="margin-top: 10px; color: #7f8c8d;">Отчёт можно заполнить только после проведения диагностики.</p>
+            ` : !diagApproved ? `
+              <div style="margin-top: 10px; background: #fcf3cf; padding: 10px; border-radius: 4px;">
+                <p style="margin: 0;"><b>Отчёт недоступен:</b> клиент ещё не согласовал рекомендации и предварительную стоимость.</p>
+                ${diagRejected && r.diag_client_comment ? `<p style="margin: 5px 0 0 0; color: #c0392b;"><b>Причина отказа:</b> ${r.diag_client_comment}</p>` : ''}
+                ${r.has_report ? `<p style="margin: 5px 0 0 0;"><b>Текущий отчёт:</b> ${r.report_description || '—'} (${r.report_cost ? r.report_cost + ' BYN' : '—'})</p>` : ''}
+              </div>
             ` : `
               <details style="margin-top: 10px;" ${r.has_report ? 'open' : ''}>
                 <summary>Внести отчёт о работах</summary>
@@ -184,7 +248,8 @@
               </details>
             `}
           </div>
-        `).join('');
+        `;
+        }).join('');
 
         // Восстанавливаем добавленные запчасти в формах
         // (пока пропускаем, так как для этого нужен отдельный запрос к БД за запчастями по каждой заявке)
@@ -289,7 +354,11 @@
         </tr>`).join('');
     }
 
-    loadPartsList().then(() => loadRequests());
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadRequests();
+    });
+
+    loadPartsList().then(() => loadRequests()).then(startPolling);
   </script>
   <script src="/js/i18n.js"></script>
   <script src="/js/header.js"></script>

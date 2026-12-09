@@ -120,7 +120,11 @@ CREATE TABLE diagnostic (
     diagnostic_date     TIMESTAMP NOT NULL DEFAULT NOW(),
     result              TEXT,
     recommended_actions TEXT,
-    estimated_cost      NUMERIC(10, 2) CHECK (estimated_cost >= 0)
+    estimated_cost      NUMERIC(10, 2) CHECK (estimated_cost >= 0),
+    approval_status     VARCHAR(20) NOT NULL DEFAULT 'pending'
+                        CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+    client_comment      TEXT,
+    approved_at         TIMESTAMP
 );
 
 -- Отчёт о работах

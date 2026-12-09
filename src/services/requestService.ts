@@ -136,6 +136,56 @@ export async function getRequestDetails(requestId: number, clientId: number) {
   };
 }
 
+async function getDiagnosticForApproval(requestId: number, clientId: number) {
+  const res = await pool.query(
+    `SELECT d.diagnostic_id, d.approval_status, s.name AS status_name
+     FROM request r
+     JOIN status s ON s.status_id = r.status_id
+     LEFT JOIN diagnostic d ON d.request_id = r.request_id
+     WHERE r.request_id = $1 AND r.client_id = $2`,
+    [requestId, clientId]
+  );
+
+  if (res.rows.length === 0) throw new AppError('Заявка не найдена', 404);
+
+  const row = res.rows[0];
+  if (!row.diagnostic_id) throw new AppError('Диагностика ещё не проведена', 400);
+  if (['Готово', 'Оплачено', 'Выдано', 'Отменена'].includes(row.status_name)) {
+    throw new AppError('Согласовать диагностику можно только по активной заявке', 400);
+  }
+
+  return row;
+}
+
+export async function approveDiagnostic(clientId: number, requestId: number) {
+  await getDiagnosticForApproval(requestId, clientId);
+
+  await pool.query(
+    `UPDATE diagnostic
+     SET approval_status = 'approved', approved_at = NOW(), client_comment = NULL
+     WHERE request_id = $1`,
+    [requestId]
+  );
+
+  return { status: 'ok' };
+}
+
+export async function rejectDiagnostic(clientId: number, requestId: number, comment: string) {
+  const reason = (comment || '').trim();
+  if (!reason) throw new AppError('Укажите причину отказа', 400);
+
+  await getDiagnosticForApproval(requestId, clientId);
+
+  await pool.query(
+    `UPDATE diagnostic
+     SET approval_status = 'rejected', approved_at = NULL, client_comment = $2
+     WHERE request_id = $1`,
+    [requestId, reason]
+  );
+
+  return { status: 'ok' };
+}
+
 export async function cancelRequest(requestId: number, clientId: number) {
   const statusRes = await pool.query(`SELECT status_id FROM status WHERE name = 'Отменена' LIMIT 1`);
   const cancelStatusId = statusRes.rows[0].status_id;

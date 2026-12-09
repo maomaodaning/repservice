@@ -15,6 +15,8 @@ export async function getMasterRequests(masterId: number, statusName?: string) {
            diag.result AS diag_result,
            diag.recommended_actions AS diag_actions,
            diag.estimated_cost AS diag_cost,
+           diag.approval_status AS diag_approval_status,
+           diag.client_comment AS diag_client_comment,
            
            -- Подтягиваем данные отчета
            wr.work_description AS report_description,
@@ -68,15 +70,16 @@ export async function createDiagnostic(masterId: number, requestId: number, data
     // Если есть — обновляем
     res = await pool.query(
       `UPDATE diagnostic 
-       SET result = $1, recommended_actions = $2, estimated_cost = $3, diagnostic_date = CURRENT_TIMESTAMP
+       SET result = $1, recommended_actions = $2, estimated_cost = $3, diagnostic_date = CURRENT_TIMESTAMP,
+           approval_status = 'pending', approved_at = NULL
        WHERE request_id = $4 RETURNING *`,
       [data.result, data.recommended_actions || null, data.estimated_cost || null, requestId]
     );
   } else {
     // Если нет — создаем
     res = await pool.query(
-      `INSERT INTO diagnostic (request_id, result, recommended_actions, estimated_cost)
-       VALUES ($1, $2, $3, $4) RETURNING *`,
+      `INSERT INTO diagnostic (request_id, result, recommended_actions, estimated_cost, approval_status)
+       VALUES ($1, $2, $3, $4, 'pending') RETURNING *`,
       [requestId, data.result, data.recommended_actions || null, data.estimated_cost || null]
     );
   }
@@ -94,8 +97,16 @@ export async function updateStatus(masterId: number, requestId: number, statusNa
   if (statusRes.rows.length === 0) throw new AppError('Статус не найден', 400);
   const statusId = statusRes.rows[0].status_id;
 
-  // НОВАЯ ПРОВЕРКА: если ставим "Готово", проверяем отчёт и стоимость
+  // НОВАЯ ПРОВЕРКА: если ставим "Готово", проверяем согласование диагностики, отчёт и стоимость
   if (statusName === 'Готово') {
+    const diagRes = await pool.query(
+      'SELECT approval_status FROM diagnostic WHERE request_id = $1',
+      [requestId]
+    );
+    if (diagRes.rows.length === 0 || diagRes.rows[0].approval_status !== 'approved') {
+      throw new AppError('Нельзя завершить ремонт: клиент не согласовал диагностику', 400);
+    }
+
     const reportRes = await pool.query(
       'SELECT labor_cost FROM work_report WHERE request_id = $1',
       [requestId]
@@ -164,6 +175,18 @@ export async function createReport(masterId: number, requestId: number, data: {
       [requestId, masterId]
     );
     if (check.rows.length === 0) throw new AppError('Заявка не найдена', 404);
+
+    // Отчёт можно составлять только после согласования диагностики клиентом
+    const diagCheck = await client.query(
+      'SELECT approval_status FROM diagnostic WHERE request_id = $1',
+      [requestId]
+    );
+    if (diagCheck.rows.length === 0) {
+      throw new AppError('Сначала проведите диагностику', 400);
+    }
+    if (diagCheck.rows[0].approval_status !== 'approved') {
+      throw new AppError('Клиент ещё не согласовал рекомендации и предварительную стоимость', 400);
+    }
 
     const exists = await client.query('SELECT report_id FROM work_report WHERE request_id = $1', [requestId]);
 

@@ -78,6 +78,7 @@
         for (const r of data.requests) {
           const isPaid = r.status_name === 'Оплачено' || r.status_name === 'Выдано';
           const isReady = r.status_name === 'Готово';
+          const isFinal = ['Готово', 'Оплачено', 'Выдано', 'Отменена'].includes(r.status_name);
           
           html += '<div class="request-card">';
           html += '<h3>Заявка №' + r.request_id + '</h3>';
@@ -113,6 +114,31 @@
             html += '<p><b>Результат:</b> ' + (r.result || '—') + '</p>';
             html += '<p><b>Рекомендации:</b> ' + (r.recommended_actions || '—') + '</p>';
             html += '<p><b>Предв. стоимость:</b> ' + (r.estimated_cost ? r.estimated_cost + ' BYN' : '—') + '</p>';
+
+            const approval = r.diagnostic_approval_status || 'pending';
+            html += '<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #d6eaf8;">';
+            if (approval === 'approved') {
+              html += '<p style="color: #27ae60; font-weight: bold; margin: 0;">✓ Вы согласовали рекомендации и предварительную стоимость.</p>';
+            } else {
+              if (approval === 'rejected') {
+                html += '<p style="color: #c0392b; margin: 0 0 10px 0;"><b>Вы не согласны с рекомендациями.</b>';
+                if (r.diagnostic_client_comment) {
+                  html += ' Причина: ' + r.diagnostic_client_comment;
+                }
+                html += '</p>';
+              } else {
+                html += '<p style="margin: 0 0 10px 0;"><b>Подтвердите рекомендации мастера и предварительную стоимость:</b></p>';
+              }
+
+              if (!isFinal) {
+                html += '<button onclick="approveDiagnostic(' + r.request_id + ')" style="background: #27ae60;">Согласен с рекомендациями</button> ';
+                html += '<button onclick="rejectDiagnostic(' + r.request_id + ')" style="background: #e74c3c;">Не согласен</button>';
+              } else {
+                html += '<p style="color: #7f8c8d; margin: 0;">Ожидает решения по заявке.</p>';
+              }
+            }
+            html += '</div>';
+
             html += '</div></details>';
           }
 
@@ -164,13 +190,48 @@
 
         const updated = document.getElementById('last-updated');
         if (updated) {
-          updated.textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU') + ' (автообновление каждые ' + (POLL_INTERVAL / 1000) + ' с)';
+          updated.textContent = 'Обновлено: ' + new Date().toLocaleTimeString('ru-RU');
         }
 
       } catch (err) {
         console.error(err);
         container.innerHTML = '<p style="color:red">Ошибка сети. Проверьте консоль (F12).</p>';
       }
+    }
+
+    async function approveDiagnostic(id) {
+      if (!confirm('Подтверждаете рекомендации мастера и предварительную стоимость?')) return;
+      const res = await fetch('/api/requests/' + id + '/diagnostic/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error?.message || 'Ошибка');
+      }
+      loadRequests();
+    }
+
+    async function rejectDiagnostic(id) {
+      const input = prompt('Укажите причину отказа (обязательно):');
+      if (input === null) return;
+      const comment = input.trim();
+      if (!comment) {
+        alert('Причина отказа обязательна');
+        return;
+      }
+      const res = await fetch('/api/requests/' + id + '/diagnostic/reject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment }),
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error?.message || 'Ошибка');
+      } else {
+        alert('Ваш отказ отправлен мастеру');
+      }
+      loadRequests();
     }
 
     async function payRequest(e, id) {
