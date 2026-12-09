@@ -33,7 +33,7 @@
       <div style="margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
         <label><span data-i18n="admin.filter_status">Фильтр по статусу:</span>
           <select id="filter-status" onchange="loadRequests()">
-            <option value="" data-i18n="admin.all_except_issued">Все (кроме выданных)</option>
+            <option value="" data-i18n="admin.all_except_issued">Все (кроме выданных и отменённых)</option>
             <!-- Опции статусов не переводим, так как они идут из БД -->
             <option value="Новая">Новая</option>
             <option value="Принята">Принята</option>
@@ -42,7 +42,7 @@
             <option value="Оплачено">Оплачено</option>
           </select>
         </label>
-        <label style="cursor: pointer;"><input type="checkbox" id="show-issued" onchange="loadRequests()"> <span data-i18n="admin.show_issued">Показать выданные</span></label>
+        <label style="cursor: pointer;"><input type="checkbox" id="show-issued" onchange="loadRequests()"> <span data-i18n="admin.show_issued">Показать выданные и отменённые</span></label>
       </div>
 
       <table class="admin-table" id="active-requests-table">
@@ -61,7 +61,7 @@
       </table>
 
       <div id="issued-block" style="display: none; margin-top: 40px; opacity: 0.7;">
-        <h2 data-i18n="admin.issued_archive">Выданные заявки (Архив)</h2>
+        <h2 data-i18n="admin.issued_archive">Выданные и отменённые заявки (Архив)</h2>
         <table class="admin-table" style="background: #f9f9f9;">
           <thead>
             <tr>
@@ -323,8 +323,9 @@
 
         if (statusFilter) requests = requests.filter(r => r.status_name === statusFilter);
 
-        const activeRequests = requests.filter(r => r.status_name !== 'Выдано');
-        const issuedRequests = requests.filter(r => r.status_name === 'Выдано');
+        const archivedStatuses = ['Выдано', 'Отменена'];
+        const activeRequests = requests.filter(r => !archivedStatuses.includes(r.status_name));
+        const issuedRequests = requests.filter(r => archivedStatuses.includes(r.status_name));
 
         if (activeRequests.length === 0) {
           tbody.innerHTML = '<tr><td colspan="7">Активных заявок нет</td></tr>';
@@ -355,17 +356,20 @@
 
         if (showIssued && issuedRequests.length > 0) {
           issuedBlock.style.display = 'block';
-          issuedTbody.innerHTML = issuedRequests.map(r => `
+          issuedTbody.innerHTML = issuedRequests.map(r => {
+            const isCancelled = r.status_name === 'Отменена';
+            return `
             <tr>
               <td>${r.request_id}</td>
               <td>${r.client_name}</td>
               <td>${r.device_type} ${r.device_brand || ''}</td>
-              <td><span class="status-badge" style="background: #e8f5e9; color: #2e7d32;">${r.status_name}</span></td>
+              <td><span class="status-badge" style="background: ${isCancelled ? '#fdecea' : '#e8f5e9'}; color: ${isCancelled ? '#c0392b' : '#2e7d32'};">${r.status_name}</span></td>
               <td>${r.master_name || '—'}</td>
               <td style="font-weight: bold; color: #27ae60;">${r.paid_amount ? r.paid_amount + ' BYN' : '—'}</td>
               <td><a href="/api/admin/requests/${r.request_id}/pdf" target="_blank" style="font-size: 12px; color: #2980b9;">📄 PDF</a></td>
             </tr>
-          `).join('');
+          `;
+          }).join('');
         } else {
           issuedBlock.style.display = 'none';
         }
