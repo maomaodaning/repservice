@@ -83,6 +83,34 @@ export async function createDiagnostic(masterId: number, requestId: number, data
       [requestId, data.result, data.recommended_actions || null, data.estimated_cost || null]
     );
   }
+
+  // Каждый раз после сохранения диагностики просим клиента подтвердить рекомендации
+  const clientRes = await pool.query(
+    `SELECT c.email, c.full_name
+     FROM request r JOIN client c ON c.client_id = r.client_id
+     WHERE r.request_id = $1`,
+    [requestId]
+  );
+
+  if (clientRes.rows.length > 0 && clientRes.rows[0].email) {
+    const client = clientRes.rows[0];
+    const appUrl = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+    const estimatedCost = data.estimated_cost !== undefined && data.estimated_cost !== null
+      ? `${data.estimated_cost} BYN`
+      : 'не указана';
+
+    sendEmail(
+      client.email,
+      `Требуется согласование диагностики по заявке №${requestId}`,
+      `Здравствуйте, ${client.full_name}!\n\n` +
+        `Мастер сохранил диагностику по заявке №${requestId}, и требуется ваше согласование рекомендаций.\n\n` +
+        `Результат диагностики: ${data.result}\n` +
+        `Рекомендации: ${data.recommended_actions || '—'}\n` +
+        `Предварительная стоимость: ${estimatedCost}\n\n` +
+        `Перейдите в личный кабинет и подтвердите рекомендации: ${appUrl}/requests.html`
+    ).catch(err => console.error('Ошибка фоновой отправки письма о диагностике:', err));
+  }
+
   return res.rows[0];
 }
 
