@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { requireRole } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
-import { createRequest, getClientRequests, getRequestDetails, cancelRequest, payRequest, rateMaster, approveDiagnostic, rejectDiagnostic } from '../services/requestService';
+import { createRequest, getClientRequests, getRequestDetails, cancelRequest, payRequest, rateMaster, approveDiagnostic, rejectDiagnostic, withdrawRequest } from '../services/requestService';
 import { generateRequestPdf } from '../services/pdfService';
 
 export const requestsRouter = Router();
@@ -53,6 +53,15 @@ requestsRouter.post('/:id/diagnostic/reject', async (req, res, next) => {
   try {
     const { comment } = req.body;
     await rejectDiagnostic(req.session.user!.id, Number(req.params.id), comment);
+    res.json({ status: 'ok' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+requestsRouter.post('/:id/withdraw', async (req, res, next) => {
+  try {
+    await withdrawRequest(req.session.user!.id, Number(req.params.id));
     res.json({ status: 'ok' });
   } catch (err) {
     next(err);

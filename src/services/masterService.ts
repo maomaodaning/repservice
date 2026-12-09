@@ -52,8 +52,8 @@ export async function createDiagnostic(masterId: number, requestId: number, data
     `SELECT s.name FROM request r JOIN status s ON s.status_id = r.status_id WHERE r.request_id = $1`,
     [requestId]
   );
-  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано'].includes(statusCheck.rows[0].name)) {
-    throw new AppError('Нельзя изменить диагностику: ремонт уже завершен', 400);
+  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано', 'Отменена'].includes(statusCheck.rows[0].name)) {
+    throw new AppError('Нельзя изменить диагностику: работа по заявке завершена', 400);
   }
 
   const check = await pool.query(
@@ -92,6 +92,14 @@ export async function updateStatus(masterId: number, requestId: number, statusNa
     [requestId, masterId]
   );
   if (check.rows.length === 0) throw new AppError('Заявка не найдена', 404);
+
+  const currentStatusRes = await pool.query(
+    `SELECT s.name FROM request r JOIN status s ON s.status_id = r.status_id WHERE r.request_id = $1`,
+    [requestId]
+  );
+  if (currentStatusRes.rows[0]?.name === 'Отменена') {
+    throw new AppError('Заявка отозвана клиентом, работа по ней прекращена', 400);
+  }
 
   const statusRes = await pool.query('SELECT status_id FROM status WHERE name = $1', [statusName]);
   if (statusRes.rows.length === 0) throw new AppError('Статус не найден', 400);
@@ -162,8 +170,8 @@ export async function createReport(masterId: number, requestId: number, data: {
     `SELECT s.name FROM request r JOIN status s ON s.status_id = r.status_id WHERE r.request_id = $1`,
     [requestId]
   );
-  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано'].includes(statusCheck.rows[0].name)) {
-    throw new AppError('Нельзя изменить отчет: ремонт уже завершен', 400);
+  if (statusCheck.rows.length > 0 && ['Готово', 'Оплачено', 'Выдано', 'Отменена'].includes(statusCheck.rows[0].name)) {
+    throw new AppError('Нельзя изменить отчет: работа по заявке завершена', 400);
   }
 
   const client = await pool.connect();

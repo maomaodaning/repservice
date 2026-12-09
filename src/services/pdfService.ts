@@ -64,6 +64,11 @@ export async function generateRequestPdf(requestId: number) {
       <h1>Отчёт о выполненных работах</h1>
       <div class="subtitle">Заявка №${req.request_id} от ${new Date(req.created_at).toLocaleDateString('ru-RU')}</div>
 
+      ${req.status_name === 'Отменена' ? `
+      <div style="border: 2px solid #c0392b; color: #c0392b; padding: 10px; margin: 15px 0; text-align: center; font-weight: bold; font-size: 15px;">
+        ЗАЯВКА ОТОЗВАНА КЛИЕНТОМ. РАБОТА ПРЕКРАЩЕНА.
+      </div>` : ''}
+
       <h2>Информация о заявке</h2>
       <table>
         <tr><td width="30%"><b>Клиент:</b></td><td>${req.client_name} (${req.client_phone})</td></tr>
@@ -79,6 +84,14 @@ export async function generateRequestPdf(requestId: number) {
         <tr><td width="30%"><b>Дата:</b></td><td>${new Date(diag.diagnostic_date).toLocaleString('ru-RU')}</td></tr>
         <tr><td><b>Результат:</b></td><td>${diag.result}</td></tr>
         <tr><td><b>Рекомендации:</b></td><td>${diag.recommended_actions || '—'}</td></tr>
+        <tr><td><b>Согласование клиентом:</b></td><td>${
+          diag.approval_status === 'approved'
+            ? 'Согласовано'
+            : diag.approval_status === 'rejected'
+              ? 'Отказ клиента'
+              : 'Ожидает подтверждения'
+        }</td></tr>
+        ${diag.client_comment ? `<tr><td><b>${diag.approval_status === 'rejected' ? 'Причина отказа' : 'Комментарий клиента'}:</b></td><td>${diag.client_comment}</td></tr>` : ''}
       </table>` : ''}
 
       ${report ? `

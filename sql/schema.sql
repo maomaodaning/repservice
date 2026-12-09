@@ -124,7 +124,8 @@ CREATE TABLE diagnostic (
     approval_status     VARCHAR(20) NOT NULL DEFAULT 'pending'
                         CHECK (approval_status IN ('pending', 'approved', 'rejected')),
     client_comment      TEXT,
-    approved_at         TIMESTAMP
+    approved_at         TIMESTAMP,
+    client_rejected_once BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 -- Отчёт о работах

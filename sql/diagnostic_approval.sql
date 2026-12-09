@@ -11,6 +11,9 @@ ALTER TABLE diagnostic
 ALTER TABLE diagnostic
     ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
 
+ALTER TABLE diagnostic
+    ADD COLUMN IF NOT EXISTS client_rejected_once BOOLEAN NOT NULL DEFAULT FALSE;
+
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -30,6 +33,11 @@ WHERE d.approval_status = 'pending'
   AND EXISTS (
       SELECT 1 FROM work_report wr WHERE wr.request_id = d.request_id
   );
+
+-- Если клиент уже отказывался, запоминаем это навсегда
+UPDATE diagnostic
+SET client_rejected_once = TRUE
+WHERE approval_status = 'rejected';
 
 -- Представление для клиента: добавляем статус согласования и комментарий отказа
 CREATE OR REPLACE VIEW v_client_requests AS
@@ -59,7 +67,8 @@ SELECT
     wr.labor_cost,
     diag.approval_status AS diagnostic_approval_status,
     diag.client_comment AS diagnostic_client_comment,
-    diag.approved_at AS diagnostic_approved_at
+    diag.approved_at AS diagnostic_approved_at,
+    diag.client_rejected_once AS diagnostic_client_rejected_once
 FROM request r
 JOIN status s ON s.status_id = r.status_id
 JOIN device d ON d.device_id = r.device_id

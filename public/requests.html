@@ -117,24 +117,35 @@
 
             const approval = r.diagnostic_approval_status || 'pending';
             html += '<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #d6eaf8;">';
-            if (approval === 'approved') {
-              html += '<p style="color: #27ae60; font-weight: bold; margin: 0;">✓ Вы согласовали рекомендации и предварительную стоимость.</p>';
+            if (r.status_name === 'Отменена') {
+              html += '<p style="color: #c0392b; font-weight: bold; margin: 0;">Заявка отозвана клиентом. Работа прекращена.</p>';
             } else {
-              if (approval === 'rejected') {
-                html += '<p style="color: #c0392b; margin: 0 0 10px 0;"><b>Вы не согласны с рекомендациями.</b>';
-                if (r.diagnostic_client_comment) {
-                  html += ' Причина: ' + r.diagnostic_client_comment;
-                }
-                html += '</p>';
+              if (approval === 'approved') {
+                html += '<p style="color: #27ae60; font-weight: bold; margin: 0;">✓ Вы согласовали рекомендации и предварительную стоимость.</p>';
               } else {
-                html += '<p style="margin: 0 0 10px 0;"><b>Подтвердите рекомендации мастера и предварительную стоимость:</b></p>';
+                if (approval === 'rejected') {
+                  html += '<p style="color: #c0392b; margin: 0 0 10px 0;"><b>Вы не согласны с рекомендациями.</b>';
+                  if (r.diagnostic_client_comment) {
+                    html += ' Причина: ' + r.diagnostic_client_comment;
+                  }
+                  html += '</p>';
+                } else {
+                  html += '<p style="margin: 0 0 10px 0;"><b>Подтвердите рекомендации мастера и предварительную стоимость:</b></p>';
+                }
+
+                if (!isFinal) {
+                  html += '<button onclick="approveDiagnostic(' + r.request_id + ')" style="background: #27ae60;">Согласен с рекомендациями</button> ';
+                  html += '<button onclick="rejectDiagnostic(' + r.request_id + ')" style="background: #e74c3c;">Не согласен</button>';
+                } else {
+                  html += '<p style="color: #7f8c8d; margin: 0;">Ожидает решения по заявке.</p>';
+                }
               }
 
-              if (!isFinal) {
-                html += '<button onclick="approveDiagnostic(' + r.request_id + ')" style="background: #27ae60;">Согласен с рекомендациями</button> ';
-                html += '<button onclick="rejectDiagnostic(' + r.request_id + ')" style="background: #e74c3c;">Не согласен</button>';
-              } else {
-                html += '<p style="color: #7f8c8d; margin: 0;">Ожидает решения по заявке.</p>';
+              if (r.diagnostic_client_rejected_once && !isFinal) {
+                html += '<div style="margin-top: 10px;">';
+                html += '<button onclick="withdrawRequest(' + r.request_id + ')" style="background: #7f8c8d;">Отозвать заявку</button>';
+                html += ' <span style="font-size: 12px; color: #7f8c8d;">заявка получит статус «Отменена», работа будет прекращена</span>';
+                html += '</div>';
               }
             }
             html += '</div>';
@@ -230,6 +241,21 @@
         alert(err.error?.message || 'Ошибка');
       } else {
         alert('Ваш отказ отправлен мастеру');
+      }
+      loadRequests();
+    }
+
+    async function withdrawRequest(id) {
+      if (!confirm('Отозвать заявку? Она получит статус «Отменена», и работа над ней будет прекращена.')) return;
+      const res = await fetch('/api/requests/' + id + '/withdraw', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) {
+        const err = await res.json();
+        alert(err.error?.message || 'Ошибка');
+      } else {
+        alert('Заявка отозвана');
       }
       loadRequests();
     }

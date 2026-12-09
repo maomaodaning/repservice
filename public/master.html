@@ -132,7 +132,7 @@
         lastDataJson = dataJson;
 
         container.innerHTML = data.requests.map(r => {
-          const isFinal = ['Готово', 'Оплачено', 'Выдано'].includes(r.status_name);
+          const isFinal = ['Готово', 'Оплачено', 'Выдано', 'Отменена'].includes(r.status_name);
           const diagApproved = r.diag_approval_status === 'approved';
           const diagRejected = r.diag_approval_status === 'rejected';
           const approvalText = diagApproved
@@ -175,7 +175,7 @@
 
             <div class="actions" style="margin-top: 15px;">
               <label>Сменить статус:
-                <select onchange="updateStatus(${r.request_id}, this.value)">
+                <select onchange="updateStatus(${r.request_id}, this.value)" ${isFinal ? 'disabled' : ''}>
                   <option value="">--</option>
                   <option value="Принята" ${r.status_name === 'Принята' ? 'selected' : ''}>Принята</option>
                   <option value="В работе" ${r.status_name === 'В работе' ? 'selected' : ''}>В работе</option>

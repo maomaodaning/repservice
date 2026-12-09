@@ -178,9 +178,42 @@ export async function rejectDiagnostic(clientId: number, requestId: number, comm
 
   await pool.query(
     `UPDATE diagnostic
-     SET approval_status = 'rejected', approved_at = NULL, client_comment = $2
+     SET approval_status = 'rejected', approved_at = NULL,
+         client_comment = $2, client_rejected_once = TRUE
      WHERE request_id = $1`,
     [requestId, reason]
+  );
+
+  return { status: 'ok' };
+}
+
+export async function withdrawRequest(clientId: number, requestId: number) {
+  const res = await pool.query(
+    `SELECT r.request_id, s.name AS status_name, d.client_rejected_once
+     FROM request r
+     JOIN status s ON s.status_id = r.status_id
+     LEFT JOIN diagnostic d ON d.request_id = r.request_id
+     WHERE r.request_id = $1 AND r.client_id = $2`,
+    [requestId, clientId]
+  );
+
+  if (res.rows.length === 0) throw new AppError('Заявка не найдена', 404);
+
+  const request = res.rows[0];
+  if (request.status_name === 'Отменена') {
+    throw new AppError('Заявка уже отменена', 400);
+  }
+  if (['Готово', 'Оплачено', 'Выдано'].includes(request.status_name)) {
+    throw new AppError('Нельзя отозвать заявку на этом этапе', 400);
+  }
+  if (!request.client_rejected_once) {
+    throw new AppError('Отозвать заявку можно только после отказа от рекомендаций мастера', 400);
+  }
+
+  await pool.query(
+    `UPDATE request SET status_id = (SELECT status_id FROM status WHERE name = 'Отменена')
+     WHERE request_id = $1`,
+    [requestId]
   );
 
   return { status: 'ok' };
